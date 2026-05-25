@@ -51,6 +51,7 @@ def calculate_inventory_status(
     """
     Research-aligned heuristic inventory calculation.
 
+    Step 0: If no forecast, use minimal values (don't cascade estimation)
     Step 1: warehouse_demand = global_demand x demand_weight
     Step 2: daily_demand     = warehouse_demand / 30
     Step 3: base_safety_stock = daily_demand x lead_time
@@ -60,32 +61,46 @@ def calculate_inventory_status(
     Step 7: Status           = Healthy / Reorder Soon / Stockout Risk
     """
 
-    # Step 1 — split global demand by warehouse weight
-    warehouse_demand = global_forecasted_demand * demand_weight
+    # Detect if we have actual forecast data
+    has_forecast = global_forecasted_demand > 0
 
-    # Step 2 — daily demand for this warehouse
-    daily_demand = round(warehouse_demand / 30, 4) if warehouse_demand > 0 else 0
-
-    # Step 3 — base safety stock
-    base_safety_stock = daily_demand * lead_time
-
-    # Step 4 — get risk level from SRA
-    risk_level = get_supplier_risk_level(supplier_name)
-    multipliers = {
-        "Low":    1.0,
-        "Medium": 1.3,
-        "High":   1.6
-    }
-    multiplier = multipliers.get(risk_level, 1.0)
-
-    # Step 5 — adjusted safety stock
-    safety_stock = round(base_safety_stock * multiplier, 2)
-
-    # Step 6 — reorder point
-    rop = round((daily_demand * lead_time) + safety_stock, 2)
+    if not has_forecast:
+        # NO forecast data — minimal calculation
+        # Mark as Healthy (can't validate without real demand forecast)
+        daily_demand = 0
+        warehouse_demand = 0
+        base_safety_stock = 0
+        safety_stock = 0
+        rop = 0
+        risk_level = "Low"
+        multiplier = 1.0
+    else:
+        # Step 1 — split global demand by warehouse weight
+        warehouse_demand = global_forecasted_demand * demand_weight
+        # Step 2 — daily demand for this warehouse
+        daily_demand = round(warehouse_demand / 30, 4) if warehouse_demand > 0 else 0
+        # Step 3 — base safety stock
+        base_safety_stock = daily_demand * lead_time
+        # Step 4 — get risk level from SRA
+        risk_level = get_supplier_risk_level(supplier_name)
+        multipliers = {
+            "Low":    1.0,
+            "Medium": 1.3,
+            "High":   1.6
+        }
+        multiplier = multipliers.get(risk_level, 1.0)
+        # Step 5 — adjusted safety stock
+        safety_stock = round(base_safety_stock * multiplier, 2)
+        # Step 6 — reorder point
+        rop = round((daily_demand * lead_time) + safety_stock, 2)
 
     # Step 7 — status and suggested action
-    if current_stock > rop:
+    # If NO FORECAST: mark as healthy (can't validate without real demand data)
+    # If HAS FORECAST: use normal ROP-based logic
+    if not has_forecast:
+        status           = "Healthy"
+        suggested_action = "Pending demand validation"
+    elif current_stock > rop:
         status           = "Healthy"
         suggested_action = "No action needed"
     elif current_stock <= rop and current_stock > safety_stock:

@@ -212,12 +212,14 @@ def get_inventory_dashboard(warehouse_id: int):
         }
 
     # Step 3 — global forecast from predictions table
-    forecast_map = fetch_forecast_map()
-    if not forecast_map:
-        raise HTTPException(
-            status_code=404,
-            detail="No forecast data found. Please run Demand Forecasting first."
-        )
+    try:
+        forecast_map = fetch_forecast_map()
+    except Exception as e:
+        print(f"[WARN] Could not fetch forecast data: {e}")
+        forecast_map = {}
+
+    # If forecast_map is empty, use defaults (0 demand) — page still works
+    has_forecasts = bool(forecast_map)
 
 
     # Step 4 — calculate per product
@@ -276,6 +278,8 @@ def get_inventory_dashboard(warehouse_id: int):
         "utilization_pct":     f"{utilization_pct}%",
         "total_products":      len(products),
         "summary":             summary,
+        "forecast_status":     "available" if has_forecasts else "pending",
+        "forecast_message":    "Using actual forecasts from Demand module" if has_forecasts else "Forecasts not available yet. Status calculated with 0 demand.",
         "products":            products
     }
 
